@@ -59,3 +59,20 @@ static func clamp_to_half(p: Vector3, team: int, doubles: bool, margin: float, m
 	var sgn := side_sign(team)
 	var depth := clampf(p.z * sgn, min_depth, HALF_LENGTH - margin)
 	return Vector3(clampf(p.x, -hw, hw), 0.0, depth * sgn)
+
+
+## True if a bounce at `pos` is inside the service box on `team`'s half whose x has the sign
+## `box_sign` (+1 = the +X box, -1 = the -X box). Lines count as in.
+static func in_service_box(pos: Vector3, team: int, box_sign: float, tolerance := 0.0) -> bool:
+	var depth := pos.z * side_sign(team)
+	var x := pos.x * box_sign
+	return depth >= -tolerance and depth <= SERVICE_LINE_FROM_NET + tolerance \
+		and x >= -tolerance and x <= SINGLES_WIDTH * 0.5 + tolerance
+
+
+## Clamps an aim point into a service box (see in_service_box), `margin` inside the lines.
+static func clamp_to_service_box(p: Vector3, team: int, box_sign: float, margin: float) -> Vector3:
+	var sgn := side_sign(team)
+	var depth := clampf(p.z * sgn, 1.5, SERVICE_LINE_FROM_NET - margin)
+	var x := clampf(p.x * box_sign, margin, SINGLES_WIDTH * 0.5 - margin)
+	return Vector3(x * box_sign, 0.0, depth * sgn)

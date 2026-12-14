@@ -16,6 +16,11 @@ func server() -> int:
 	return 0
 
 
+## +1 = serve from the deuce side (the server's right), -1 = the ad side (their left).
+func serve_side() -> int:
+	return 1
+
+
 func is_over() -> bool:
 	return false
 

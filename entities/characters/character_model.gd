@@ -14,8 +14,12 @@ extends Node3D
 ##   - AnimationTree: BlendTree -> BlendSpace2D "locomotion" -> TimeScale "speed" -> output.
 ##     Blend position x = strafe (-1 left .. +1 right), y = forward (+1 toward net .. -1 backpedal),
 ##     both relative to the direction the player faces (always the net).
+##     At runtime a OneShot "swing" is added after "speed": it plays the code-keyframed
+##     placeholder swings (SwingAnimations) on the upper body only, so the legs keep running.
+##   - Racket: entities/racket/racket.tscn, held in the RightHand bone via a BoneAttachment3D.
 
-const SWING_HOOK_DOC := "add a OneShot node named 'swing' between 'speed' and 'output'"
+const RACKET_SCENE := preload("res://entities/racket/racket.tscn")
+const TRACK_PREFIX := "%GeneralSkeleton"
 
 @export var body_scene: PackedScene
 @export var hair_scene: PackedScene
@@ -39,6 +43,8 @@ func _ready() -> void:
 	# The AnimationPlayer resolves track paths like "%GeneralSkeleton:Hips" from its root node.
 	# "%" names are looked up in the scene that owns them, so the root must be the Body instance.
 	_anim_player.root_node = _anim_player.get_path_to(body)
+	_setup_swings()
+	_attach_racket()
 	_anim_tree.active = true
 
 
@@ -77,13 +83,104 @@ func update_locomotion(velocity: Vector3, facing: float, delta: float) -> void:
 	_anim_tree.set("parameters/speed/scale", time_scale)
 
 
-## HOOK for swing animations (not implemented yet).
-## To add one: put the swing clips in an AnimationLibrary on $AnimationPlayer, then in the
-## AnimationTree add a OneShot node named "swing" between "speed" and "output" (its "shot"
-## input is the swing animation, e.g. a BlendSpace1D forehand<->backhand driven by `side`).
-## Then here:
-##   _anim_tree.set("parameters/swing_side/blend_position", side)
-##   _anim_tree.set("parameters/swing/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-## kind: PlayerInput.Swing (topspin/slice), side: +1 ball on the player's right, -1 on the left.
-func play_swing(_kind: int, _side: float) -> void:
-	pass
+# --- Swings ---------------------------------------------------------------------------------
+
+## Adds the swing clips and wires   speed -> [swing OneShot] -> output,   where the OneShot's
+## "shot" input is a Transition "swing_phase" with one input per clip. A swing plays in two
+## parts: "*_prep" (backswing, holds) when the click opens the hit window, then "*_strike"
+## (contact + follow-through) when the ball is actually hit. Both start from the same backswing
+## pose, so switching between them is seamless.
+func _setup_swings() -> void:
+	_anim_player.add_animation_library(SwingAnimations.LIB, SwingAnimations.build(skeleton(), TRACK_PREFIX))
+	# The tree resource is shared by every instance of this scene: give this one its own copy.
+	var tree := (_anim_tree.tree_root as AnimationNodeBlendTree).duplicate(true) as AnimationNodeBlendTree
+	var phase := AnimationNodeTransition.new()
+	phase.xfade_time = 0.05
+	var names := SwingAnimations.clip_names()
+	phase.input_count = names.size()
+	for i in names.size():
+		phase.set_input_name(i, names[i])
+		var node := AnimationNodeAnimation.new()
+		node.animation = StringName(SwingAnimations.LIB + "/" + names[i])
+		tree.add_node("clip_" + names[i], node)
+	tree.add_node("swing_phase", phase)
+	for i in names.size():
+		tree.connect_node("swing_phase", i, "clip_" + names[i])
+	var shot := AnimationNodeOneShot.new()
+	shot.fadein_time = 0.08
+	shot.fadeout_time = 0.15
+	shot.filter_enabled = true
+	for bone: String in SwingAnimations.UPPER_BODY:
+		shot.set_filter_path(NodePath("%s:%s" % [TRACK_PREFIX, bone]), true)
+	tree.add_node("swing", shot)
+	tree.disconnect_node("output", 0)
+	tree.connect_node("swing", 0, "speed")
+	tree.connect_node("swing", 1, "swing_phase")
+	tree.connect_node("output", 0, "swing")
+	_anim_tree.tree_root = tree
+
+
+func _play(clip: String, restart: bool) -> void:
+	_anim_tree.set("parameters/swing_phase/transition_request", clip)
+	if restart or not _anim_tree.get("parameters/swing/active"):
+		_anim_tree.set("parameters/swing/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+static func _clip(kind: int, side: float, phase: String) -> String:
+	var name := "fh" if side >= 0.0 else "bh"
+	if kind == PlayerInput.Swing.SLICE:
+		name += "_slice"
+	return name + phase
+
+
+## The swing window opened: backswing on the side the ball is (side +1 = forehand).
+func play_swing_prep(kind: int, side: float) -> void:
+	_play(_clip(kind, side, "_prep"), true)
+
+
+## The ball was hit: contact + follow-through. Continues smoothly from the backswing.
+func play_swing(kind: int, side: float) -> void:
+	_play(_clip(kind, side, "_strike"), false)
+
+
+func play_serve_toss() -> void:
+	_play("serve_prep", true)
+
+
+func play_serve() -> void:
+	_play("serve_strike", false)
+
+
+func cancel_swing() -> void:
+	_anim_tree.set("parameters/swing/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
+
+
+# --- Racket ---------------------------------------------------------------------------------
+
+## Puts the racket in the right hand. The racket scene's convention: handle butt at its origin,
+## racket along +Y, string face along +Z. Here it's lined up with the forearm at rest, so it
+## points the way the arm points, with the face toward the front.
+func _attach_racket() -> void:
+	var skel := skeleton()
+	var hand := skel.find_bone("RightHand")
+	if hand < 0:
+		return
+	var socket := BoneAttachment3D.new()
+	socket.name = "RacketSocket"
+	socket.bone_name = "RightHand"
+	skel.add_child(socket)
+	var hand_rest := skel.get_bone_global_rest(hand)
+	var forearm := (hand_rest.origin - skel.get_bone_global_rest(skel.find_bone("RightLowerArm")).origin).normalized()
+	var left := (skel.get_bone_global_rest(skel.find_bone("LeftUpperArm")).origin - skel.get_bone_global_rest(skel.find_bone("RightUpperArm")).origin).normalized()
+	var up := (skel.get_bone_global_rest(skel.find_bone("Head")).origin - skel.get_bone_global_rest(skel.find_bone("Hips")).origin).normalized()
+	var front := left.cross(up).normalized()
+	# Racket axis: along the forearm, tilted 25 degrees up (a laid-back wrist).
+	var y := forearm.rotated(front, deg_to_rad(25.0) * signf(forearm.dot(-left))).normalized()
+	var z := (front - y * front.dot(y)).normalized()
+	var racket_in_skel := Transform3D(Basis(y.cross(z), y, z), hand_rest.origin - y * 0.06)
+	# The skeleton may be in different units than meters (e.g. a scaled armature): undo that.
+	var skel_scale := (global_transform.affine_inverse() * skel.global_transform).basis.get_scale().x
+	var racket := RACKET_SCENE.instantiate() as Node3D
+	racket.name = "Racket"
+	socket.add_child(racket)
+	racket.transform = hand_rest.affine_inverse() * racket_in_skel.scaled_local(Vector3.ONE / skel_scale)

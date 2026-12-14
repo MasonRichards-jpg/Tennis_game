@@ -31,7 +31,8 @@ var swing := PlayerInput.Swing.NONE  ## active swing (hit window open) or NONE
 var swing_time_left := 0.0
 var swing_cooldown := 0.0
 var best_quality := -1.0          ## used by the match to hit at the peak of the window
-var racket_side := 1.0            ## +1/-1: which side of the body the racket is shown on
+var racket_side := 1.0            ## +1/-1: ball on our right (forehand) / left (backhand)
+var swing_started := false        ## set when a swing window opens; the match reports the side
 var _hit_flash := 0.0
 
 @onready var _body: MeshInstance3D = $Body
@@ -97,16 +98,41 @@ func _update_swing(delta: float) -> void:
 		swing_time_left = SWING_WINDOW
 		swing_cooldown = SWING_COOLDOWN
 		best_quality = -1.0
+		swing_started = true
+
+
+# --- Animation hooks (called by the match; visual only) ---------------------------------------
+
+## A swing window just opened; `side` = which side of us the ball is.
+func on_swing_start(side: float) -> void:
+	racket_side = side
+	if model:
+		model.play_swing_prep(swing, side)
 
 
 ## Called by the match when this player's swing connects.
 func on_hit() -> void:
-	# HOOK: swing animation. CharacterModel.play_swing() is where a OneShot swing will be
-	# fired (see its comment). racket_side tells forehand (+1, ball on our right) vs backhand.
 	if model:
 		model.play_swing(swing, racket_side)
 	_hit_flash = 0.25
 	swing = PlayerInput.Swing.NONE  # one swing = at most one hit
+
+
+func on_serve_toss() -> void:
+	if model:
+		model.play_serve_toss()
+
+
+func on_serve_hit(kind: PlayerInput.Swing) -> void:
+	if model:
+		model.play_serve()
+	_hit_flash = 0.25
+	_racket_mat.albedo_color = TOPSPIN_COLOR if kind == PlayerInput.Swing.TOPSPIN else SLICE_COLOR
+
+
+func on_serve_caught() -> void:
+	if model:
+		model.cancel_swing()
 
 
 func _update_visuals(delta: float) -> void:
@@ -114,7 +140,8 @@ func _update_visuals(delta: float) -> void:
 		model.update_locomotion(velocity, facing(), delta)
 	_hit_flash = maxf(0.0, _hit_flash - delta)
 	var swinging := swing != PlayerInput.Swing.NONE
-	_racket.visible = swinging or _hit_flash > 0.0
+	# The box "racket" is only for the debug capsule; characters hold a real one.
+	_racket.visible = _body.visible and (swinging or _hit_flash > 0.0)
 	if swinging:
 		_racket_mat.albedo_color = TOPSPIN_COLOR if swing == PlayerInput.Swing.TOPSPIN else SLICE_COLOR
 	_racket.position = Vector3(racket_side * 0.6, 1.0, facing() * (0.35 if _hit_flash > 0.0 else 0.0))

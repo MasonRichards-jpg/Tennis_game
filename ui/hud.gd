@@ -5,6 +5,7 @@ extends CanvasLayer
 @onready var _score: Label = $Score
 @onready var _call: Label = $Call
 @onready var _contact: Label = $Contact
+@onready var _prompt: Label = $Prompt
 
 var _call_timer := 0.0
 var _contact_timer := 0.0
@@ -18,6 +19,11 @@ func show_call(text: String, color := Color.WHITE) -> void:
 	_call.text = text
 	_call.modulate = color
 	_call_timer = 1.6
+
+
+## A persistent instruction line (e.g. how to serve); "" hides it.
+func show_prompt(text: String) -> void:
+	_prompt.text = text
 
 
 func show_contact(label: String, quality: float, shot: String) -> void:

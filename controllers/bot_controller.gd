@@ -13,7 +13,10 @@ extends PlayerController
 @export var slice_chance := 0.25
 @export var aim_margin_min := 0.25       ## riskiest aim: this far inside the lines
 @export var aim_margin_max := 1.4        ## safest aim
-@export var feed_delay := 0.9
+@export var serve_delay := 0.9          ## pause before tossing
+@export var serve_timing_error := 0.25   ## m of random error in strike height (-> serve quality)
+@export var first_serve_flat_chance := 0.7
+@export var second_serve_flat_chance := 0.15
 
 const SWING_LEAD := 0.17   ## swing this long before planned contact (window is 0.3s)
 const CONTACT_MIN_HEIGHT := 0.55
@@ -29,7 +32,9 @@ var _stand := Vector3.ZERO
 var _contact_in := 0.0
 var _swing_kind := PlayerInput.Swing.TOPSPIN
 var _aim := Vector3.ZERO
-var _feed_timer := 0.0
+var _serve_timer := 0.0
+var _strike_height := 0.0
+var _serve_kind := PlayerInput.Swing.TOPSPIN
 
 
 func setup(p: TennisPlayer, g: TennisMatch) -> void:
@@ -41,17 +46,16 @@ func sample_input(delta: float) -> PlayerInput:
 	var input := PlayerInput.new()
 	input.aim = _aim
 
-	if game.is_holding_ball(player):
-		_feed_timer += delta
-		if _feed_timer >= feed_delay:
-			_feed_timer = 0.0
-			_choose_aim()
-			input.aim = _aim
-			input.swing = PlayerInput.Swing.TOPSPIN
+	if game.state == TennisMatch.State.PRE_POINT:
+		_serve_timer = 0.0
+		return input  # everyone stands still while the server gets ready
+	if game.is_serving(player):
+		_serve(input, delta)
 		return input
-	_feed_timer = 0.0
+	if game.state == TennisMatch.State.SERVE:
+		return input  # receiver waits in position
 
-	if game.rules.phase == RallyRules.Phase.IN_PLAY and game.rules.can_hit(player.team):
+	if game.rules.expects_ball(player.team):
 		if _planned_serial != game.hit_serial:   # a new ball is coming our way
 			_planned_serial = game.hit_serial
 			_react_timer = reaction_time
@@ -74,14 +78,45 @@ func sample_input(delta: float) -> PlayerInput:
 	return input
 
 
+## Toss after a pause, then strike when the ball falls back to a (slightly noisy) ideal height.
+func _serve(input: PlayerInput, delta: float) -> void:
+	if not game.ball_tossed:
+		_serve_timer += delta
+		if _serve_timer >= serve_delay:
+			_serve_timer = 0.0
+			var flat_chance := first_serve_flat_chance if game.rules.serve_number == 1 else second_serve_flat_chance
+			_serve_kind = PlayerInput.Swing.TOPSPIN if _rng.randf() < flat_chance else PlayerInput.Swing.SLICE
+			_strike_height = ContactQuality.SERVE_IDEAL_HEIGHT + _rng.randfn(0.0, serve_timing_error)
+			_choose_serve_aim()
+			input.swing = _serve_kind  # toss
+		input.aim = _aim
+		return
+	input.aim = _aim
+	var ball := game.ball.state
+	if ball.velocity.y < 0.0 and ball.position.y <= _strike_height:
+		input.swing = _serve_kind
+
+
+func _choose_serve_aim() -> void:
+	var opp := 1 - player.team
+	var box := game.serve_box_sign
+	var margin := _rng.randf_range(aim_margin_min, aim_margin_max * 0.8)
+	# Out wide, at the body, or down the T.
+	var x: float = [CourtDims.SINGLES_WIDTH * 0.5 - margin, 2.0, margin][_rng.randi() % 3]
+	var depth := CourtDims.SERVICE_LINE_FROM_NET - margin
+	_aim = Vector3(x * box, 0.0, CourtDims.side_sign(opp) * depth)
+
+
 func _make_plan() -> void:
 	var samples := BallPhysics.predict(game.ball.state, 4.0)
+	var serve := game.rules.phase == RallyRules.Phase.SERVE_FLIGHT
 	# Will the first bounce be out? Then (usually) let it go.
 	for smp in samples:
 		if smp.bounced_here:
 			var on_my_side := CourtDims.team_at_z(smp.position.z) == player.team
-			if on_my_side and not CourtDims.is_in(smp.position, player.team, game.doubles) \
-					and _rng.randf() < leave_out_chance:
+			var good := CourtDims.in_service_box(smp.position, player.team, game.rules.box_sign) if serve \
+				else CourtDims.is_in(smp.position, player.team, game.doubles)
+			if on_my_side and not good and _rng.randf() < leave_out_chance:
 				_leaving = true
 				return
 			break

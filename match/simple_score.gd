@@ -14,5 +14,9 @@ func server() -> int:
 	return ((played + 1) >> 1) & 1
 
 
+func serve_side() -> int:
+	return 1 if (points[0] + points[1]) % 2 == 0 else -1
+
+
 func display() -> String:
 	return "%s  %d  -  %d  %s" % [team_names[0], points[0], points[1], team_names[1]]

@@ -1,3 +1,7 @@
 # Godot cache / imported assets (regenerated automatically)
 .godot/
 *.tmp
+
+# High-poly source models (too big for GitHub; re-bake with tools/bake_racket.py)
+assets/_source/*
+!assets/_source/.gdignore

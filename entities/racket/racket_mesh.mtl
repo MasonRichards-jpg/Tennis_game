@@ -1,0 +1,12 @@
+newmtl Iron
+Kd 0.750 0.750 0.780
+
+newmtl Plastic
+Kd 0.100 0.120 0.140
+
+newmtl Rubber
+Kd 0.050 0.050 0.050
+
+newmtl String
+Kd 0.950 0.950 0.900
+

@@ -44,5 +44,8 @@ func _mouse_aim() -> Vector3:
 	var dir := camera.project_ray_normal(mouse)
 	if dir.y < -0.0001:  # ray points downward: intersect the ground plane y = 0
 		var hit := origin + dir * (-origin.y / dir.y)
-		_last_aim = CourtDims.clamp_to_half(hit, 1 - player.team, game.doubles, AIM_MARGIN)
-	return _last_aim
+		_last_aim = hit
+	var opp := 1 - player.team
+	if game.server == player and game.state in [TennisMatch.State.PRE_POINT, TennisMatch.State.SERVE]:
+		return CourtDims.clamp_to_service_box(_last_aim, opp, game.serve_box_sign, AIM_MARGIN)
+	return CourtDims.clamp_to_half(_last_aim, opp, game.doubles, AIM_MARGIN)

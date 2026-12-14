@@ -11,6 +11,7 @@ func _initialize() -> void:
 	test_solver_lands_on_target()
 	test_contact_quality()
 	test_rally_rules()
+	test_serve_solver()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -91,31 +92,88 @@ func test_contact_quality() -> void:
 	check(not miss.in_range, "ball beyond reach can't be hit")
 
 
+## A legal first serve by team 0 into the -X box on team 1's half.
+func serve_in(r: RallyRules) -> void:
+	r.start_point(0, -1.0)
+	r.on_hit(0)
+	r.on_bounce(Vector3(-2, 0, -5))
+
+
 func test_rally_rules() -> void:
 	print("rules:")
 	var r := RallyRules.new()
-	r.start_point(0)
+	r.start_point(0, -1.0)
 	check(r.can_hit(0) and not r.can_hit(1), "only the server can start the point")
 	r.on_hit(0)
-	r.on_bounce(Vector3(1, 0, -5))
-	check(r.phase == RallyRules.Phase.IN_PLAY, "in-court bounce keeps the rally going")
-	r.on_bounce(Vector3(1, 0, -12))
-	check(r.winner == 0 and r.call == "WINNER", "second bounce = point to the hitter")
+	check(not r.can_hit(1) and r.expects_ball(1), "the serve can't be volleyed, but the receiver should get ready")
+	r.on_bounce(Vector3(-2, 0, -5))
+	check(r.phase == RallyRules.Phase.IN_PLAY and r.can_hit(1), "serve in the diagonal box is good")
+	r.on_bounce(Vector3(-2, 0, -12))
+	check(r.winner == 0 and r.call == "ACE", "unreturned serve = ACE")
 
-	r.start_point(0)
-	r.on_hit(0)
-	r.on_bounce(Vector3(4.3, 0, -5))
-	check(r.winner == 1 and r.call == "OUT", "wide of the singles line is OUT")
+	serve_in(r)
+	r.on_hit(1)
+	r.on_bounce(Vector3(1, 0, 5))
+	check(r.phase == RallyRules.Phase.IN_PLAY, "in-court return keeps the rally going")
+	r.on_bounce(Vector3(1, 0, 12))
+	check(r.winner == 1 and r.call == "WINNER", "second bounce = point to the hitter")
 
-	r.start_point(1)
+	serve_in(r)
+	r.on_hit(1)
+	r.on_bounce(Vector3(4.3, 0, 5))
+	check(r.winner == 0 and r.call == "OUT", "wide of the singles line is OUT")
+
+	serve_in(r)
 	r.on_hit(1)
 	r.on_net()
 	r.on_bounce(Vector3(0, 0, -0.5))
-	check(r.winner == 0 and r.call == "NET", "ball into the net = point to the receiver")
+	check(r.winner == 0 and r.call == "NET", "ball into the net = point to the opponent")
 
-	r.start_point(0)
-	r.on_hit(0)
-	check(not r.can_hit(0) and r.can_hit(1), "no double hits")
+	serve_in(r)
+	r.on_hit(1)
+	check(not r.can_hit(1) and r.can_hit(0), "no double hits")
 	r.doubles = true
-	r.on_bounce(Vector3(5.0, 0, -5))
+	r.on_bounce(Vector3(5.0, 0, 5))
 	check(r.phase == RallyRules.Phase.IN_PLAY, "doubles alley is in for doubles")
+	r.doubles = false
+
+	print("serve rules:")
+	r.start_point(0, -1.0)
+	r.on_hit(0)
+	r.on_bounce(Vector3(2, 0, -5))
+	check(r.phase == RallyRules.Phase.REPLAY and r.call == "FAULT" and r.serve_number == 2, "wrong box = FAULT, 2nd serve")
+	r.start_serve()
+	r.on_hit(0)
+	r.on_bounce(Vector3(-2, 0, -8))
+	check(r.phase == RallyRules.Phase.DEAD and r.winner == 1 and r.call == "DOUBLE FAULT", "long 2nd serve = DOUBLE FAULT")
+
+	r.start_point(1, 1.0)
+	r.on_hit(1)
+	r.on_net()
+	r.on_bounce(Vector3(2, 0, 4))
+	check(r.call == "LET" and r.serve_number == 1, "net cord into the box = LET, same serve again")
+	r.start_serve()
+	r.on_hit(1)
+	r.on_net()
+	r.on_bounce(Vector3(2, 0, -1))
+	check(r.call == "FAULT", "serve into the net = FAULT")
+
+
+func test_serve_solver() -> void:
+	print("serve:")
+	var from := Vector3(1.0, 2.85, 12.2)
+	for p: ShotProfile in [ShotProfile.flat_serve(), ShotProfile.slice_serve()]:
+		for target: Vector3 in [Vector3(-3.6, 0, -5.8), Vector3(-0.3, 0, -5.8)]:
+			var sol := ShotSolver.solve(from, target, p.speed, p.spin, p.net_clearance, p.sidespin)
+			var res: Array = fly(from, sol.velocity, sol.spin)
+			var err: float = Vector2(res[0].x - target.x, res[0].z - target.z).length()
+			check(err < 0.4 and not res[2] and CourtDims.in_service_box(res[0], 1, -1.0),
+				"%s -> %s: miss %.2fm, %d km/h, net margin %.2f" % [p.display_name, target, err, roundi(sol.velocity.length() * 3.6), sol.net_margin])
+	# The slice serve really curves: launch direction differs from the straight line to target.
+	var t := Vector3(-2.0, 0, -5.5)
+	var sl := ShotProfile.slice_serve()
+	var s := ShotSolver.solve(from, t, sl.speed, sl.spin, sl.net_clearance, sl.sidespin)
+	var straight := Vector3(t.x - from.x, 0, t.z - from.z).normalized()
+	var launched := Vector3(s.velocity.x, 0, s.velocity.z).normalized()
+	var bend := rad_to_deg(straight.signed_angle_to(launched, Vector3.UP))
+	check(absf(bend) > 1.5, "slice serve is aimed off-line to curve in (%.1f deg)" % bend)

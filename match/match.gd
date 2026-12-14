@@ -5,12 +5,12 @@ extends Node3D
 ## Everything gameplay-related happens inside _physics_process in this order:
 ##   1. every controller produces a PlayerInput
 ##   2. every player simulates (movement, swing window)
-##   3. swings that reach the ball become shots
+##   3. serves (toss/strike) and swings that reach the ball become shots
 ##   4. the ball simulates; its events (bounce, net) go to the referee (RallyRules)
 ## One owner + fixed order = deterministic, which is what server-authoritative netcode with
 ## client prediction needs (the server runs this tick; clients re-run it to predict).
 
-enum State { PRE_POINT, FEED, PLAY, POINT_OVER }
+enum State { PRE_POINT, SERVE, PLAY, BETWEEN_SERVES, POINT_OVER }
 
 const PLAYER_SCENE := preload("res://entities/player/player.tscn")
 const TEAM_COLORS: Array[Color] = [Color(0.2, 0.55, 1.0), Color(0.95, 0.3, 0.25)]
@@ -19,8 +19,10 @@ const TEAM_MODELS: Array[PackedScene] = [
 	preload("res://entities/characters/bot_female.tscn"),
 ]
 const PRE_POINT_TIME := 0.8
+const BETWEEN_SERVES_TIME := 1.1
 const POINT_OVER_TIME := 1.8
 const HIT_NOW_QUALITY := 0.92   ## during a swing, hit immediately once contact is this good
+const CATCH_HEIGHT := 1.3       ## an unhit toss falling below this is caught and re-tossed
 
 @export var players_per_team := 1  ## 2 = doubles (spawning, rules and aiming already handle it)
 @export var team_controllers: PackedStringArray = ["human", "bot"]
@@ -35,6 +37,10 @@ var players: Array[TennisPlayer] = []
 var state := State.PRE_POINT
 var state_time := 0.0
 var server: TennisPlayer
+var ball_tossed := false           ## the server has tossed the ball and may strike it
+var server_x_sign := 1.0           ## which side of the centre mark the server stands (+X / -X)
+var serve_box_sign := -1.0         ## x sign of the service box the serve must land in
+var _serve_press := PlayerInput.Swing.NONE
 var hit_serial := 0                ## increments on every hit; lets AI detect "new ball"
 var rng := RandomNumberGenerator.new()
 var autoplay := false              ## `-- --autoplay` on the command line: bot vs bot
@@ -114,30 +120,42 @@ func first_player_of(team: int) -> TennisPlayer:
 	return null
 
 
-func is_holding_ball(p: TennisPlayer) -> bool:
-	return state == State.FEED and p == server
+func is_serving(p: TennisPlayer) -> bool:
+	return state == State.SERVE and p == server
 
 
 func _physics_process(delta: float) -> void:
 	state_time += delta
 	for p in players:
 		p.input = p.controller.sample_input(delta)
+	var serving := state == State.PRE_POINT or state == State.SERVE
+	if serving:
+		_take_server_input()
 	for p in players:
 		p.simulate(delta)
+	if serving:
+		_clamp_server_position()
+	_report_swing_starts()
 
 	match state:
 		State.PRE_POINT:
-			_hold_ball()
+			_hold_ball_for_serve()
 			if state_time >= PRE_POINT_TIME:
-				_set_state(State.FEED)
-		State.FEED:
-			_hold_ball()
-			_process_swings(delta)
+				_begin_serve(true)
+		State.SERVE:
+			_update_serve(delta)
 		State.PLAY:
 			_process_swings(delta)
 			_step_ball(delta)
 			if rules.phase == RallyRules.Phase.DEAD:
 				_on_point_over()
+			elif rules.phase == RallyRules.Phase.REPLAY:
+				_on_serve_replay()
+		State.BETWEEN_SERVES:
+			_step_ball(delta)
+			if state_time >= BETWEEN_SERVES_TIME:
+				_place_players_for_serve()
+				_begin_serve(false)
 		State.POINT_OVER:
 			_step_ball(delta)
 			if state_time >= POINT_OVER_TIME:
@@ -148,32 +166,114 @@ func _physics_process(delta: float) -> void:
 func _set_state(s: State) -> void:
 	state = s
 	state_time = 0.0
-	if s == State.FEED:
-		rules.start_point(server.team)
 
 
 func _start_pre_point() -> void:
 	server = first_player_of(score.server())
-	for p in players:
-		var sgn := CourtDims.side_sign(p.team)
-		var x := 0.0 if players_per_team == 1 else (-2.0 if p.slot == 0 else 2.0)
-		if p == server:
-			x = -0.5 * sgn  # stand a little off-centre, ball on the forehand side
-		p.teleport(Vector3(x, 0.0, sgn * (CourtDims.HALF_LENGTH + 0.5)))
+	# Deuce side = the server's right. A player facing -Z has their right at +X.
+	server_x_sign = score.serve_side() * -server.facing()
+	serve_box_sign = -server_x_sign  # serves go cross-court
+	_place_players_for_serve()
 	_set_state(State.PRE_POINT)
-	_hold_ball()
+	rules.phase = RallyRules.Phase.IDLE
+	ball_tossed = false
+	_hold_ball_for_serve()
 	_prediction.clear()
 	landing_marker.visible = false
 	bounce_marker.visible = false
 	ball.reset_physics_interpolation()
+	hud.show_prompt("")
 
 
-## The server holds the ball in their sweet spot until they swing.
-## (Placeholder for a real serve: toss + timing + service box.)
-func _hold_ball() -> void:
+func _place_players_for_serve() -> void:
+	var receiver_placed := false
+	for p in players:
+		var sgn := CourtDims.side_sign(p.team)
+		var pos: Vector3
+		if p == server:
+			pos = Vector3(server_x_sign * 0.8, 0.0, sgn * (CourtDims.HALF_LENGTH + 0.3))
+		elif p.team == server.team:  # doubles partner waits at the net
+			pos = Vector3(-server_x_sign * 2.5, 0.0, sgn * (CourtDims.SERVICE_LINE_FROM_NET * 0.5 + 0.5))
+		elif not receiver_placed:    # receiver lines up behind the target box
+			receiver_placed = true
+			pos = Vector3(serve_box_sign * 2.2, 0.0, sgn * (CourtDims.HALF_LENGTH + 0.8))
+		else:                        # receiver's partner
+			pos = Vector3(-serve_box_sign * 2.5, 0.0, sgn * (CourtDims.SERVICE_LINE_FROM_NET + 0.5))
+		p.teleport(pos)
+
+
+func _begin_serve(first_serve: bool) -> void:
+	ball_tossed = false
+	if first_serve:
+		rules.start_point(server.team, serve_box_sign)
+	else:
+		rules.start_serve()
+	_set_state(State.SERVE)
+	if server.controller is HumanController:
+		hud.show_prompt("%s serve: click to toss, click again near the top  (LMB flat  /  RMB slice)" %
+			("1st" if rules.serve_number == 1 else "2nd"))
+
+
+## While serving, the swing buttons mean "toss" / "strike" instead of opening a groundstroke
+## window, and the server may only shuffle along the baseline (and not at all once tossed).
+func _take_server_input() -> void:
+	_serve_press = server.input.swing if state == State.SERVE else PlayerInput.Swing.NONE
+	server.input.swing = PlayerInput.Swing.NONE
+	server.input.move = Vector2.ZERO if ball_tossed else Vector2(server.input.move.x, 0.0)
+
+
+func _clamp_server_position() -> void:
+	var sgn := CourtDims.side_sign(server.team)
+	var x := clampf(server.position.x * server_x_sign, 0.15, CourtDims.SINGLES_WIDTH * 0.5 - 0.3)
+	server.position = Vector3(x * server_x_sign, 0.0, sgn * (CourtDims.HALF_LENGTH + 0.3))
+
+
+## The ball sits in the server's left hand until the toss.
+func _hold_ball_for_serve() -> void:
+	var f := server.facing()  # a player's left is +X * facing, their forward is +Z * facing
+	ball.hold_at(server.position + Vector3(f * 0.3, 1.05, f * 0.3))
+
+
+func _update_serve(delta: float) -> void:
+	if not ball_tossed:
+		_hold_ball_for_serve()
+		if _serve_press != PlayerInput.Swing.NONE:
+			_toss()
+		return
+	_step_ball(delta)  # the referee ignores bounces until the serve is struck
+	if _serve_press != PlayerInput.Swing.NONE:
+		var c := ContactQuality.evaluate_serve(ball.state.position.y, ball.state.velocity.y)
+		if c.in_range:
+			_serve_hit(_serve_press, c)
+			return
+	if ball.state.velocity.y < 0.0 and ball.state.position.y < CATCH_HEIGHT:
+		ball_tossed = false  # let it drop: caught, toss again (no penalty)
+		server.on_serve_caught()
+
+
+## Toss so the ball peaks at SERVE_TOSS_APEX slightly in front of the hitting shoulder.
+func _toss() -> void:
+	ball_tossed = true
 	var f := server.facing()
-	var right := -f  # the right-hand side of a player facing -Z is +X
-	ball.hold_at(server.position + Vector3(right * ContactQuality.IDEAL_SIDE, ContactQuality.IDEAL_HEIGHT, f * ContactQuality.IDEAL_FORWARD))
+	var start := ball.state.position
+	var peak := server.position + Vector3(-f * 0.2, 0.0, f * 0.5)
+	var vy := sqrt(2.0 * BallPhysics.GRAVITY * (ContactQuality.SERVE_TOSS_APEX - start.y)) * 1.015
+	var rise_time := vy / BallPhysics.GRAVITY
+	ball.launch(Vector3(peak.x - start.x, 0.0, peak.z - start.z) / rise_time + Vector3.UP * vy, Vector3.ZERO)
+	server.on_serve_toss()
+
+
+func _serve_hit(kind: PlayerInput.Swing, c: ContactQuality.Result) -> void:
+	var profile := ShotProfile.serve_for(kind)
+	var receiver := 1 - server.team
+	var target := CourtDims.clamp_to_service_box(server.input.aim, receiver, serve_box_sign, 0.05)
+	var sol := _launch_shot(server, profile, c.quality, target, receiver)
+	ball_tossed = false
+	server.on_serve_hit(kind)
+	_set_state(State.PLAY)
+	if server.controller is HumanController:
+		hud.show_prompt("")
+		hud.show_contact(c.label, c.quality, "%s  %d km/h" % [profile.display_name, roundi(sol.velocity.length() * 3.6)])
 
 
 ## A swing opened a short hit window. While it's open, we hit as soon as contact is great,
@@ -197,15 +297,18 @@ func _process_swings(delta: float) -> void:
 
 func _hit(p: TennisPlayer, c: ContactQuality.Result) -> void:
 	var profile := ShotProfile.for_swing(p.swing)
-	var q := c.quality
 	var opp := 1 - p.team
-	var sgn := CourtDims.side_sign(opp)
+	_launch_shot(p, profile, c.quality, CourtDims.clamp_to_half(p.input.aim, opp, doubles, 0.0), opp)
+	p.on_hit()
+	if p.controller is HumanController:
+		hud.show_contact(c.label, c.quality, profile.display_name)
 
-	# Start from where the player aimed, then degrade it by contact quality:
-	# shorter (less depth), random scatter (less accuracy), lower over the net (net errors).
-	var target := CourtDims.clamp_to_half(p.input.aim, opp, doubles, 0.0)
-	var depth := maxf(1.0, target.z * sgn - profile.max_depth_loss * (1.0 - q))
-	target.z = depth * sgn
+
+## Shared by groundstrokes and serves: degrade the aimed target by contact quality (shorter,
+## random scatter, lower over the net), solve the launch, and hand the ball to the referee.
+func _launch_shot(p: TennisPlayer, profile: ShotProfile, q: float, target: Vector3, opp: int) -> ShotSolver.Solution:
+	var sgn := CourtDims.side_sign(opp)
+	target.z = maxf(1.0, target.z * sgn - profile.max_depth_loss * (1.0 - q)) * sgn
 	var r := profile.max_scatter * (1.0 - q) * sqrt(rng.randf())
 	var a := rng.randf() * TAU
 	target += Vector3(cos(a) * r, 0.0, sin(a) * r)
@@ -214,19 +317,26 @@ func _hit(p: TennisPlayer, c: ContactQuality.Result) -> void:
 
 	var speed := profile.speed * lerpf(profile.weak_speed, 1.0, q)
 	var spin := profile.spin * lerpf(0.6, 1.0, q)
+	var sidespin := profile.sidespin * lerpf(0.6, 1.0, q)
 	var clearance := profile.net_clearance - profile.max_clearance_loss * (1.0 - q)
-	var sol := ShotSolver.solve(ball.state.position, target, speed, spin, clearance)
+	var sol := ShotSolver.solve(ball.state.position, target, speed, spin, clearance, sidespin)
 
 	ball.launch(sol.velocity, sol.spin)
 	_predict_flight()
 	rules.on_hit(p.team)
 	hit_serial += 1
-	p.on_hit()
 	bounce_marker.visible = false
-	if state == State.FEED:
-		_set_state(State.PLAY)
-	if p.controller is HumanController:
-		hud.show_contact(c.label, q, profile.display_name)
+	return sol
+
+
+## Animation hook: tell players whose swing window just opened which side the ball is on,
+## so their model can start the backswing.
+func _report_swing_starts() -> void:
+	for p in players:
+		if p.swing_started:
+			p.swing_started = false
+			var right := Vector3(-p.facing(), 0.0, 0.0)
+			p.on_swing_start(1.0 if (ball.state.position - p.position).dot(right) >= 0.0 else -1.0)
 
 
 func _step_ball(delta: float) -> void:
@@ -234,21 +344,34 @@ func _step_ball(delta: float) -> void:
 		if e.type == BallPhysics.Event.NET:
 			rules.on_net()
 		elif e.type == BallPhysics.Event.BOUNCE:
-			var first_bounce := rules.phase == RallyRules.Phase.IN_PLAY and rules.bounces == 0
-			rules.on_bounce(e.position)
+			var pos: Vector3 = e.position
+			var serve_bounce := rules.phase == RallyRules.Phase.SERVE_FLIGHT
+			var first_bounce := serve_bounce or (rules.phase == RallyRules.Phase.IN_PLAY and rules.bounces == 0)
+			var good := false
+			if serve_bounce:
+				good = not rules.touched_net and CourtDims.in_service_box(pos, 1 - rules.server_team, rules.box_sign, RallyRules.LINE_TOLERANCE)
+			else:
+				var side := CourtDims.team_at_z(pos.z)
+				good = side != rules.last_hitter and CourtDims.is_in(pos, side, doubles, RallyRules.LINE_TOLERANCE)
+			rules.on_bounce(pos)
 			if first_bounce:
-				_mark_bounce(e.position)
+				_mark_bounce(pos, good)
 				landing_marker.visible = false
 
 
-func _mark_bounce(pos: Vector3) -> void:
-	var side := CourtDims.team_at_z(pos.z)
-	var is_in := side != rules.last_hitter and CourtDims.is_in(pos, side, doubles, RallyRules.LINE_TOLERANCE)
+func _mark_bounce(pos: Vector3, good: bool) -> void:
 	bounce_marker.global_position = Vector3(pos.x, 0.016, pos.z)
 	(bounce_marker.material_override as StandardMaterial3D).albedo_color = \
-		Color(0.3, 1.0, 0.4, 0.8) if is_in else Color(1.0, 0.25, 0.2, 0.9)
+		Color(0.3, 1.0, 0.4, 0.8) if good else Color(1.0, 0.25, 0.2, 0.9)
 	bounce_marker.visible = true
 	bounce_marker.reset_physics_interpolation()
+
+
+func _on_serve_replay() -> void:
+	hud.show_call(rules.call, Color(1.0, 0.85, 0.4))
+	if autoplay:
+		print("  %s by %s" % [rules.call, score.team_names[rules.server_team]])
+	_set_state(State.BETWEEN_SERVES)
 
 
 func _on_point_over() -> void:
@@ -294,11 +417,7 @@ func _update_readability(delta: float) -> void:
 
 func _update_guide(p: TennisPlayer) -> void:
 	var g := p.sweet_spot_guide
-	if state == State.FEED and p == server:
-		var c := ContactQuality.evaluate(p.position, p.facing(), ball.state.position)
-		g.show_preview(c.quality if c.in_range else -1.0, signf(ball.state.position.x - p.position.x))
-		return
-	if state != State.PLAY or not rules.can_hit(p.team):
+	if state != State.PLAY or not rules.expects_ball(p.team):
 		g.show_idle()
 		return
 	# Best contact you'd get if you stayed exactly where you are now.
@@ -310,6 +429,8 @@ func _update_guide(p: TennisPlayer) -> void:
 			continue
 		if smp.bounces >= 2:
 			break
+		if rules.phase == RallyRules.Phase.SERVE_FLIGHT and smp.bounces == 0:
+			continue  # a serve can't be volleyed
 		if CourtDims.team_at_z(smp.position.z) != p.team:
 			continue
 		var c := ContactQuality.evaluate(p.position, p.facing(), smp.position)

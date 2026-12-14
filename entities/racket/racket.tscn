@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Mesh" path="res://entities/racket/racket_mesh.obj" id="1_mesh"]
+
+[node name="Racket" type="Node3D"]
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_mesh")

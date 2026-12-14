@@ -4,7 +4,7 @@ extends RefCounted
 ## speed and spin, while clearing the net. No closed form exists with drag + Magnus, so it
 ## "shoots" with the real integrator: bisect the vertical launch speed until the landing
 ## distance matches; if the result clips the net, slow the shot down and try again.
-## Spin acts in the vertical plane of travel, so aiming straight at the target is exact sideways.
+## Topspin/backspin act in the vertical plane of travel; sidespin curves it, handled by re-aiming.
 
 const STEP := 1.0 / 120.0   ## coarser than the live sim: plenty accurate, much cheaper
 const MAX_FLIGHT := 5.0
@@ -22,11 +22,24 @@ class Solution:
 	var net_margin := INF      ## ball bottom above the tape when crossing; INF if it never crosses
 
 
-static func solve(from: Vector3, target: Vector3, speed: float, topspin: float, clearance: float) -> Solution:
+static func solve(from: Vector3, target: Vector3, speed: float, topspin: float, clearance: float, sidespin := 0.0) -> Solution:
+	# Sidespin bends the ball sideways, so aiming straight at the target misses. Re-aim by the
+	# sideways miss and solve again; it converges in a few passes.
+	var aim := target
+	var best: Solution = null
+	var passes := 1 if is_zero_approx(sidespin) else 4
+	for i in passes:
+		best = _solve_towards(from, aim, speed, topspin, sidespin, clearance)
+		var miss := Vector3(target.x - best.landing.x, 0.0, target.z - best.landing.z)
+		aim += miss
+	return best
+
+
+static func _solve_towards(from: Vector3, target: Vector3, speed: float, topspin: float, sidespin: float, clearance: float) -> Solution:
 	var flat := Vector3(target.x - from.x, 0.0, target.z - from.z)
 	var dist := flat.length()
 	var dir := Vector3.FORWARD if dist < 0.01 else flat / dist
-	var spin := BallPhysics.spin_for(dir, topspin)
+	var spin := BallPhysics.spin_for(dir, topspin) + Vector3.UP * sidespin
 	var h := speed
 	var best: Solution = null
 	for attempt in MAX_ATTEMPTS:

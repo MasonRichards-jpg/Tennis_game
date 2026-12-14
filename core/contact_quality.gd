@@ -23,6 +23,30 @@ class Result:
 	var label := ""
 
 
+# --- Serve -----------------------------------------------------------------------------------
+# The serve is a timing skill: the ball is tossed, and quality depends on how high it is when
+# you click (strike near the top of the toss). Unlike groundstrokes it hits on the click.
+const SERVE_TOSS_APEX := 2.95     ## the toss peaks at this height (m)
+const SERVE_IDEAL_HEIGHT := 2.85  ## ideal strike height: just under the peak
+const SERVE_HEIGHT_BAND := 0.1    ## no penalty within +/- this
+const SERVE_ZERO_QUALITY := 0.55  ## height error (m) at which quality bottoms out
+const SERVE_MIN_HEIGHT := 1.9     ## below this you can't serve it (it will be caught/re-tossed)
+
+
+static func evaluate_serve(ball_height: float, ball_vertical_speed: float) -> Result:
+	var r := Result.new()
+	r.in_range = ball_height >= SERVE_MIN_HEIGHT
+	var err := maxf(0.0, absf(ball_height - SERVE_IDEAL_HEIGHT) - SERVE_HEIGHT_BAND)
+	r.quality = clampf(1.0 - err / SERVE_ZERO_QUALITY, 0.0, 1.0)
+	if r.quality >= PERFECT:
+		r.label = "PERFECT"
+	elif ball_vertical_speed > 0.0:
+		r.label = "EARLY"
+	else:
+		r.label = "LATE"
+	return r
+
+
 static func evaluate(player_pos: Vector3, facing: float, ball_pos: Vector3) -> Result:
 	var r := Result.new()
 	var rel := ball_pos - player_pos
