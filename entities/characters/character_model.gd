@@ -128,7 +128,7 @@ func _play(clip: String, restart: bool) -> void:
 
 static func _clip(kind: int, side: float, phase: String) -> String:
 	var name := "fh" if side >= 0.0 else "bh"
-	if kind == PlayerInput.Swing.SLICE:
+	if kind == PlayerInput.Swing.SLICE or kind == PlayerInput.Swing.DROP:
 		name += "_slice"
 	return name + phase
 

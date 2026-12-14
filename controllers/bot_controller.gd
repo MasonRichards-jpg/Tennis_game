@@ -11,6 +11,8 @@ extends PlayerController
 @export var misjudge_error := 1.2        ## ...and ends up stretched or jammed
 @export var leave_out_chance := 0.75     ## chance to correctly let a ball that's going out go
 @export var slice_chance := 0.25
+@export var drop_chance := 0.2           ## when the opponent is camped deep and we're not
+@export var lob_chance := 0.6            ## when the opponent is up at the net
 @export var aim_margin_min := 0.25       ## riskiest aim: this far inside the lines
 @export var aim_margin_max := 1.4        ## safest aim
 @export var serve_delay := 0.9          ## pause before tossing
@@ -154,6 +156,23 @@ func _make_plan() -> void:
 	_stand = _stand_for(chosen.position) + Vector3(_rng.randf_range(-err, err), 0, _rng.randf_range(-err, err) * 0.5)
 	_swing_kind = PlayerInput.Swing.SLICE if _rng.randf() < slice_chance else PlayerInput.Swing.TOPSPIN
 	_choose_aim()
+	_maybe_touch_shot(chosen.position)
+
+
+## Tactics: drop shot a deep opponent when we're close enough to disguise it, lob a net-rusher.
+func _maybe_touch_shot(contact: Vector3) -> void:
+	var opponent := game.first_player_of(1 - player.team)
+	if opponent == null:
+		return
+	var their_depth := absf(opponent.position.z)
+	var my_depth := absf(contact.z)
+	if their_depth < CourtDims.SERVICE_LINE_FROM_NET + 1.0 and _rng.randf() < lob_chance:
+		_swing_kind = PlayerInput.Swing.LOB
+		_aim.z = signf(_aim.z) * _rng.randf_range(CourtDims.HALF_LENGTH - 3.0, CourtDims.HALF_LENGTH - 1.0)
+	elif their_depth > CourtDims.HALF_LENGTH and my_depth < CourtDims.HALF_LENGTH + 0.5 \
+			and _rng.randf() < drop_chance:
+		_swing_kind = PlayerInput.Swing.DROP
+		_aim.x = -signf(opponent.position.x + 0.01) * _rng.randf_range(0.5, 3.0)  # away from them
 
 
 ## Where to stand so the ball passes through our sweet spot (forehand or backhand side).

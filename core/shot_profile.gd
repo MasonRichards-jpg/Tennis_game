@@ -75,7 +75,46 @@ static func serve_for(kind: PlayerInput.Swing) -> ShotProfile:
 	return flat_serve()
 
 
+## High, slow, with a little topspin: buys time, or goes over a player at the net.
+## A bad lob lands short (smash bait) rather than long.
+static func lob() -> ShotProfile:
+	var p := ShotProfile.new()
+	p.display_name = "Lob"
+	p.speed = 13.5
+	p.spin = 160.0
+	p.net_clearance = 2.5
+	p.weak_speed = 0.85
+	p.max_scatter = 3.0
+	p.max_depth_loss = 5.0
+	p.max_clearance_loss = 0.0
+	return p
+
+
+## Soft with heavy backspin: lands short and dies. Always aimed near the net.
+## A bad one floats deeper and sits up (negative depth loss), or clips the net.
+static func drop_shot() -> ShotProfile:
+	var p := ShotProfile.new()
+	p.display_name = "Drop shot"
+	p.speed = 13.0   # the net clearance limits it; it ends up a soft, flat-ish arc
+	p.spin = -450.0
+	p.net_clearance = 0.3
+	p.weak_speed = 1.2
+	p.max_scatter = 1.8
+	p.max_depth_loss = -3.5
+	p.max_clearance_loss = 0.5
+	return p
+
+
+const DROP_MIN_DEPTH := 1.2   ## drop shots aim this far from the net...
+const DROP_MAX_DEPTH := 3.5   ## ...up to this far, whatever the cursor depth
+
+
 static func for_swing(kind: PlayerInput.Swing) -> ShotProfile:
-	if kind == PlayerInput.Swing.SLICE:
-		return slice()
+	match kind:
+		PlayerInput.Swing.SLICE:
+			return slice()
+		PlayerInput.Swing.LOB:
+			return lob()
+		PlayerInput.Swing.DROP:
+			return drop_shot()
 	return topspin()

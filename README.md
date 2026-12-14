@@ -12,6 +12,8 @@ An arcade tennis greybox. You aim with the cursor, move with WASD, and make clea
 | Mouse | aim: the yellow ring is the target on the opponent's court |
 | Left click | topspin: fast, dips |
 | Right click | slice: slower, floats, more forgiving |
+| Shift + left click | lob: high and slow (about 5–6 m apex). Goes over a player at the net or buys time. A bad one lands short. |
+| Shift + right click | drop shot: soft with heavy backspin. Always lands near the net (the cursor picks left/right) and dies. Works best from inside the baseline. A bad one floats deeper and sits up. |
 
 **Serving.** Click once to toss, then click again as the ball nears the top of the toss. Unlike groundstrokes, serve quality is pure timing: the label reads PERFECT, EARLY or LATE. Left click is a **flat serve** (about 135 km/h, low margin). Right click is a **slice serve** (about 105 km/h). Its sidespin curves it to your left, so it's safer and makes a good second serve. Aim with the mouse; the aim is kept inside the correct service box. Before the toss you can shuffle along the baseline with A/D. If you never strike, the ball drops and you toss again for free. Normal rules apply: diagonal box, FAULT then second serve, DOUBLE FAULT, and LET if the serve clips the net and lands in. Serves alternate between the deuce and ad sides.
 
@@ -49,7 +51,7 @@ camera/ ui/ tests/
 - **One tick, fixed order.** `TennisMatch._physics_process` samples every controller, then simulates every player, resolves swings, and finally steps the ball and feeds its events to the referee. Players and the ball have no `_physics_process` of their own.
 - **Online play (server-authoritative + prediction).** The pieces are already separated: `PlayerInput` is the network message, `BallPhysics` and player movement are deterministic, and hit randomness comes from the match-owned `rng`. Still to build: a `RemoteController` that feeds received inputs, state snapshots of `BallState` plus player positions, and a client that re-simulates from the last server snapshot.
 - **Serve.** `RallyRules` has SERVE → SERVE_FLIGHT → IN_PLAY phases, with REPLAY for faults and lets. `ScoreKeeper.serve_side()` picks deuce or ad, so full scoring just has to answer it. Sidespin is a vertical spin component, and `ShotSolver` re-aims to cancel the curve. A kick serve would be another `ShotProfile`.
-- **Lobs and drop shots.** Add a `PlayerInput.Swing` value, a `ShotProfile` (lob: slow, high clearance; drop: slow with backspin) and a key binding. The solver already handles any speed/spin/clearance combination.
+- **More shot types** (e.g. a smash or a kick serve): add a `PlayerInput.Swing` value, a `ShotProfile` and an input. Lobs and drop shots were added exactly this way.
 - **Full tennis scoring.** Write a `ScoreKeeper` subclass (points/games/sets/tiebreak, `server()`, change of ends). `match.gd` only uses that interface.
 - **Doubles (2v2).** Set `players_per_team = 2` on the Match node. Spawning, the doubles alleys and aiming already handle it. Still to build: serve/receive rotation and teammate coordination in the bot (who takes which ball).
 - **Art.** Characters are in place (see "Characters & animation" below). The court and ball are still greybox: replace the meshes in `court.tscn` and `ball.tscn`.

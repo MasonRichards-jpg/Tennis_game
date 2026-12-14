@@ -31,10 +31,12 @@ func sample_input(_delta: float) -> PlayerInput:
 		aim_marker.global_position = input.aim + Vector3(0, 0.02, 0)
 
 	# "just_pressed" is reliable inside _physics_process in Godot 4.
+	# Hold Shift to turn topspin into a lob and slice into a drop shot.
+	var touch := Input.is_action_pressed("shot_modifier")
 	if Input.is_action_just_pressed("shot_topspin"):
-		input.swing = PlayerInput.Swing.TOPSPIN
+		input.swing = PlayerInput.Swing.LOB if touch else PlayerInput.Swing.TOPSPIN
 	elif Input.is_action_just_pressed("shot_slice"):
-		input.swing = PlayerInput.Swing.SLICE
+		input.swing = PlayerInput.Swing.DROP if touch else PlayerInput.Swing.SLICE
 	return input
 
 

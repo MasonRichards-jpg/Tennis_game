@@ -5,7 +5,7 @@ extends RefCounted
 ## For online play this is exactly what a client sends to the server each tick, and what
 ## it replays locally for client-side prediction.
 
-enum Swing { NONE, TOPSPIN, SLICE }  # later: LOB, DROP_SHOT, SERVE...
+enum Swing { NONE, TOPSPIN, SLICE, LOB, DROP }  ## serves reuse TOPSPIN (flat) / SLICE
 
 var move := Vector2.ZERO    ## desired direction on the ground (world X, world Z), length <= 1
 var aim := Vector3.ZERO     ## world-space target point on the opponent's court

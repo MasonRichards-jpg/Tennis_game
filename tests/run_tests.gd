@@ -12,6 +12,7 @@ func _initialize() -> void:
 	test_contact_quality()
 	test_rally_rules()
 	test_serve_solver()
+	test_touch_shots()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -177,3 +178,44 @@ func test_serve_solver() -> void:
 	var launched := Vector3(s.velocity.x, 0, s.velocity.z).normalized()
 	var bend := rad_to_deg(straight.signed_angle_to(launched, Vector3.UP))
 	check(absf(bend) > 1.5, "slice serve is aimed off-line to curve in (%.1f deg)" % bend)
+
+
+func test_touch_shots() -> void:
+	print("lob / drop shot:")
+	var from := Vector3(1.0, 0.95, 12.5)
+	var lob := ShotProfile.lob()
+	var t := Vector3(-1.0, 0, -9.5)
+	var sol := ShotSolver.solve(from, t, lob.speed, lob.spin, lob.net_clearance)
+	var samples := BallPhysics.predict(_state(from, sol.velocity, sol.spin), 6.0, 1.0 / 120.0)
+	var apex := 0.0
+	var first: BallPhysics.Sample = null
+	for smp in samples:
+		apex = maxf(apex, smp.position.y)
+		if smp.bounced_here and first == null:
+			first = smp
+	var miss := Vector2(first.position.x - t.x, first.position.z - t.z).length()
+	check(apex > 4.5 and miss < 0.4, "lob: apex %.1fm, lands %.2fm from target, hang time %.1fs" % [apex, miss, first.time])
+
+	var drop := ShotProfile.drop_shot()
+	t = Vector3(1.5, 0, -2.5)
+	sol = ShotSolver.solve(from, t, drop.speed, drop.spin, drop.net_clearance)
+	samples = BallPhysics.predict(_state(from, sol.velocity, sol.spin), 6.0, 1.0 / 120.0)
+	var bounces: Array[Vector3] = []
+	var peak_after := 0.0
+	for smp in samples:
+		if smp.bounced_here:
+			bounces.append(smp.position)
+		if bounces.size() == 1:
+			peak_after = maxf(peak_after, smp.position.y)
+	miss = Vector2(bounces[0].x - t.x, bounces[0].z - t.z).length()
+	var gap := absf(bounces[1].z - bounces[0].z) if bounces.size() > 1 else 99.0
+	check(miss < 0.4 and gap < 4.0 and peak_after < 1.0,
+		"drop shot: lands %.2fm from target, bounces up %.2fm, 2nd bounce %.1fm later, net margin %.2f" % [miss, peak_after, gap, sol.net_margin])
+
+
+func _state(pos: Vector3, vel: Vector3, spin: Vector3) -> BallState:
+	var s := BallState.new()
+	s.position = pos
+	s.velocity = vel
+	s.spin = spin
+	return s

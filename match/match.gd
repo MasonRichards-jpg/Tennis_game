@@ -218,6 +218,10 @@ func _begin_serve(first_serve: bool) -> void:
 ## window, and the server may only shuffle along the baseline (and not at all once tossed).
 func _take_server_input() -> void:
 	_serve_press = server.input.swing if state == State.SERVE else PlayerInput.Swing.NONE
+	if _serve_press == PlayerInput.Swing.LOB:
+		_serve_press = PlayerInput.Swing.TOPSPIN
+	elif _serve_press == PlayerInput.Swing.DROP:
+		_serve_press = PlayerInput.Swing.SLICE
 	server.input.swing = PlayerInput.Swing.NONE
 	server.input.move = Vector2.ZERO if ball_tossed else Vector2(server.input.move.x, 0.0)
 
@@ -298,7 +302,11 @@ func _process_swings(delta: float) -> void:
 func _hit(p: TennisPlayer, c: ContactQuality.Result) -> void:
 	var profile := ShotProfile.for_swing(p.swing)
 	var opp := 1 - p.team
-	_launch_shot(p, profile, c.quality, CourtDims.clamp_to_half(p.input.aim, opp, doubles, 0.0), opp)
+	var target := CourtDims.clamp_to_half(p.input.aim, opp, doubles, 0.0)
+	if p.swing == PlayerInput.Swing.DROP:
+		var sgn := CourtDims.side_sign(opp)
+		target.z = clampf(target.z * sgn, ShotProfile.DROP_MIN_DEPTH, ShotProfile.DROP_MAX_DEPTH) * sgn
+	_launch_shot(p, profile, c.quality, target, opp)
 	p.on_hit()
 	if p.controller is HumanController:
 		hud.show_contact(c.label, c.quality, profile.display_name)
