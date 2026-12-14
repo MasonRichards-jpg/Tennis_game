@@ -13,6 +13,30 @@ extends Camera3D
 
 var follow: Node3D                    ## usually the local human player
 var side_team := 0                    ## which half the camera sits behind
+var _trauma := 0.0                    ## 0..1 screen-shake amount, decays over time
+var _fov_kick := 0.0
+var _base_fov := 0.0
+var _shake_rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	_base_fov = fov
+
+
+## Screen shake + a quick zoom punch for big hits. Purely visual: uses h/v_offset and fov, so
+## the camera's real position (and its smoothing) is untouched.
+func kick(amount: float) -> void:
+	_trauma = minf(1.0, _trauma + amount)
+	_fov_kick = maxf(_fov_kick, 2.5 * amount)
+
+
+func _process(delta: float) -> void:
+	_trauma = maxf(0.0, _trauma - 2.2 * delta)
+	_fov_kick = move_toward(_fov_kick, 0.0, 14.0 * delta)
+	var shake := _trauma * _trauma * 0.18
+	h_offset = _shake_rng.randf_range(-shake, shake)
+	v_offset = _shake_rng.randf_range(-shake, shake)
+	fov = _base_fov - _fov_kick
 
 
 func _physics_process(delta: float) -> void:

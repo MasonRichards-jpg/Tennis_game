@@ -13,6 +13,7 @@ func _initialize() -> void:
 	test_rally_rules()
 	test_serve_solver()
 	test_touch_shots()
+	test_charge()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -219,3 +220,22 @@ func _state(pos: Vector3, vel: Vector3, spin: Vector3) -> BallState:
 	s.velocity = vel
 	s.spin = spin
 	return s
+
+
+func test_charge() -> void:
+	print("charge:")
+	var from := Vector3(-2.0, 0.95, 12.0)
+	var t := Vector3(2.5, 0, -10.0)
+	var p := ShotProfile.topspin()
+	var times := []
+	for power: float in [ShotProfile.CHARGE_MIN_POWER, ShotProfile.CHARGE_MAX_POWER]:
+		var sol := ShotSolver.solve(from, t, p.speed * power, p.spin, p.net_clearance)
+		var land: BallPhysics.Sample = null
+		for smp in BallPhysics.predict(_state(from, sol.velocity, sol.spin), 4.0, 1.0 / 240.0):
+			if smp.bounced_here:
+				land = smp
+				break
+		var err := Vector2(land.position.x - t.x, land.position.z - t.z).length()
+		times.append(land.time)
+		check(err < 0.3 and sol.net_margin > 0.0, "power x%.2f: %d km/h, lands %.2fm from target in %.2fs" % [power, roundi(sol.velocity.length() * 3.6), err, land.time])
+	check(times[1] < times[0] * 0.85, "full charge gets there noticeably sooner")

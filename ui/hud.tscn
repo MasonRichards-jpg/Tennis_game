@@ -67,7 +67,7 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
 theme_override_font_sizes/font_size = 18
 text = "WASD move  ·  mouse aim  ·  LMB topspin  ·  RMB slice  ·  Shift+LMB lob  ·  Shift+RMB drop shot
-Click early: the swing connects when the ball reaches your sweet spot"
+Hold to charge power, release a little early: the swing connects at your sweet spot"
 
 [node name="Prompt" type="Label" parent="."]
 anchors_preset = 7

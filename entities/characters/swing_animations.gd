@@ -59,7 +59,7 @@ static func clips() -> Array:
 			var back: Dictionary = _pose(side, spin, "BACK")
 			var contact: Dictionary = _pose(side, spin, "CONTACT")
 			var follow: Dictionary = _pose(side, spin, "FOLLOW")
-			clips.append([side + spin + "_prep", [[0.0, READY], [0.16, back], [0.5, back], [0.7, READY]]])
+			clips.append([side + spin + "_prep", [[0.0, READY], [0.16, back], [1.3, back], [1.5, READY]]])
 			clips.append([side + spin + "_strike", [[0.0, back], [STRIKE_CONTACT_TIME, contact], [0.22, follow], [0.45, follow], [0.6, READY]]])
 	clips.append(["serve_prep", [[0.0, SERVE_READY], [0.35, SERVE_TROPHY], [1.4, SERVE_TROPHY], [1.6, SERVE_READY]]])
 	clips.append(["serve_strike", [[0.0, SERVE_TROPHY], [0.08, SERVE_CONTACT], [0.25, SERVE_FOLLOW], [0.5, SERVE_FOLLOW], [0.7, READY]]])

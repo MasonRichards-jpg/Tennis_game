@@ -56,12 +56,16 @@ var _landing_total := 1.0
 @onready var aim_marker: Node3D = $AimMarker
 @onready var bounce_marker: MeshInstance3D = $BounceMarker
 @onready var landing_marker: MeshInstance3D = $LandingMarker
+var effects: HitEffects
 
 
 func _ready() -> void:
 	autoplay = "--autoplay" in OS.get_cmdline_user_args()
 	rng.seed = rng_seed if rng_seed != 0 else Time.get_ticks_usec()
 	doubles = players_per_team > 1
+	effects = HitEffects.new()
+	effects.name = "Effects"
+	add_child(effects)
 	rules.doubles = doubles
 	_spawn_players()
 	bounce_marker.visible = false
@@ -217,12 +221,13 @@ func _begin_serve(first_serve: bool) -> void:
 ## While serving, the swing buttons mean "toss" / "strike" instead of opening a groundstroke
 ## window, and the server may only shuffle along the baseline (and not at all once tossed).
 func _take_server_input() -> void:
-	_serve_press = server.input.swing if state == State.SERVE else PlayerInput.Swing.NONE
+	_serve_press = server.input.press if state == State.SERVE else PlayerInput.Swing.NONE
 	if _serve_press == PlayerInput.Swing.LOB:
 		_serve_press = PlayerInput.Swing.TOPSPIN
 	elif _serve_press == PlayerInput.Swing.DROP:
 		_serve_press = PlayerInput.Swing.SLICE
 	server.input.swing = PlayerInput.Swing.NONE
+	server.input.charging = PlayerInput.Swing.NONE
 	server.input.move = Vector2.ZERO if ball_tossed else Vector2(server.input.move.x, 0.0)
 
 
@@ -306,28 +311,36 @@ func _hit(p: TennisPlayer, c: ContactQuality.Result) -> void:
 	if p.swing == PlayerInput.Swing.DROP:
 		var sgn := CourtDims.side_sign(opp)
 		target.z = clampf(target.z * sgn, ShotProfile.DROP_MIN_DEPTH, ShotProfile.DROP_MAX_DEPTH) * sgn
-	_launch_shot(p, profile, c.quality, target, opp)
+	var sol := _launch_shot(p, profile, c.quality, target, opp, p.charge)
 	p.on_hit()
 	if p.controller is HumanController:
-		hud.show_contact(c.label, c.quality, profile.display_name)
+		var power := ("  %d%% charge" % roundi(p.charge * 100.0)) if profile.chargeable and p.charge > 0.05 else ""
+		hud.show_contact(c.label, c.quality, "%s  %d km/h%s" % [profile.display_name, roundi(sol.velocity.length() * 3.6), power])
 
 
 ## Shared by groundstrokes and serves: degrade the aimed target by contact quality (shorter,
 ## random scatter, lower over the net), solve the launch, and hand the ball to the referee.
-func _launch_shot(p: TennisPlayer, profile: ShotProfile, q: float, target: Vector3, opp: int) -> ShotSolver.Solution:
+## `charge` 0..1 scales pace and mishit penalties (ignored for shots that aren't chargeable).
+func _launch_shot(p: TennisPlayer, profile: ShotProfile, q: float, target: Vector3, opp: int, charge := 0.0) -> ShotSolver.Solution:
+	var power := 1.0
+	var risk := 1.0
+	if profile.chargeable:
+		power = lerpf(ShotProfile.CHARGE_MIN_POWER, ShotProfile.CHARGE_MAX_POWER, charge)
+		risk = 1.0 + ShotProfile.CHARGE_EXTRA_ERROR * charge
 	var sgn := CourtDims.side_sign(opp)
 	target.z = maxf(1.0, target.z * sgn - profile.max_depth_loss * (1.0 - q)) * sgn
-	var r := profile.max_scatter * (1.0 - q) * sqrt(rng.randf())
+	var r := profile.max_scatter * (1.0 - q) * risk * sqrt(rng.randf())
 	var a := rng.randf() * TAU
 	target += Vector3(cos(a) * r, 0.0, sin(a) * r)
 	if target.z * sgn < 0.5:
 		target.z = 0.5 * sgn
 
-	var speed := profile.speed * lerpf(profile.weak_speed, 1.0, q)
+	var speed := profile.speed * lerpf(profile.weak_speed, 1.0, q) * power
 	var spin := profile.spin * lerpf(0.6, 1.0, q)
 	var sidespin := profile.sidespin * lerpf(0.6, 1.0, q)
-	var clearance := profile.net_clearance - profile.max_clearance_loss * (1.0 - q)
+	var clearance := profile.net_clearance - profile.max_clearance_loss * (1.0 - q) * risk
 	var sol := ShotSolver.solve(ball.state.position, target, speed, spin, clearance, sidespin)
+	_hit_effects(p, profile, q, sol, charge)
 
 	ball.launch(sol.velocity, sol.spin)
 	_predict_flight()
@@ -339,6 +352,16 @@ func _launch_shot(p: TennisPlayer, profile: ShotProfile, q: float, target: Vecto
 
 ## Animation hook: tell players whose swing window just opened which side the ball is on,
 ## so their model can start the backswing.
+func _hit_effects(p: TennisPlayer, profile: ShotProfile, q: float, sol: ShotSolver.Solution, charge: float) -> void:
+	var strength := clampf(sol.velocity.length() / 34.0, 0.2, 1.3) * lerpf(0.7, 1.0, q)
+	var perfect := q >= ContactQuality.PERFECT
+	effects.impact(ball.state.position, profile.color, strength, perfect)
+	if p == camera.follow:
+		camera.kick(0.12 + 0.3 * charge * q + (0.12 if perfect else 0.0))
+	else:
+		camera.kick(0.04 * strength)
+
+
 func _report_swing_starts() -> void:
 	for p in players:
 		if p.swing_started:
@@ -351,8 +374,11 @@ func _step_ball(delta: float) -> void:
 	for e in ball.simulate(delta):
 		if e.type == BallPhysics.Event.NET:
 			rules.on_net()
+			effects.net(e.position)
 		elif e.type == BallPhysics.Event.BOUNCE:
 			var pos: Vector3 = e.position
+			if not (state == State.SERVE):  # the toss falling back to the hand isn't a bounce
+				effects.bounce(pos, ball.state.velocity.length())
 			var serve_bounce := rules.phase == RallyRules.Phase.SERVE_FLIGHT
 			var first_bounce := serve_bounce or (rules.phase == RallyRules.Phase.IN_PLAY and rules.bounces == 0)
 			var good := false

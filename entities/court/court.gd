@@ -4,11 +4,13 @@ extends Node3D
 ## When real art arrives, replace this scene's contents with a modelled court; nothing else
 ## in the project references these meshes.
 
-const FAR_GROUND_COLOR := Color(0.16, 0.2, 0.17)
+const FAR_GROUND_COLOR := Color(0.1, 0.2, 0.12)
 const RUNOFF_COLOR := Color(0.2, 0.42, 0.3)
 const SURFACE_COLOR := Color(0.16, 0.34, 0.6)
 const LINE_COLOR := Color(0.96, 0.96, 0.96)
 const NET_COLOR := Color(0.08, 0.08, 0.08, 0.75)
+const WINDSCREEN_COLOR := Color(0.06, 0.2, 0.15)
+const WINDSCREEN_HEIGHT := 2.4
 
 # Small vertical offsets stop the stacked flat layers from z-fighting.
 const RUNOFF_Y := 0.0
@@ -18,6 +20,7 @@ const LINE_TOP_Y := 0.012
 
 func _ready() -> void:
 	_build_ground()
+	_build_windscreens()
 	_build_lines()
 	_build_net()
 
@@ -25,7 +28,7 @@ func _ready() -> void:
 func _material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
-	m.roughness = 0.95
+	m.roughness = 0.85
 	return m
 
 
@@ -47,6 +50,19 @@ func _add_box(size: Vector3, pos: Vector3, mat: Material) -> void:
 	mi.material_override = mat
 	mi.position = pos
 	add_child(mi)
+
+
+## Dark green screens around the run-off: gives the scene depth and something to cast light on.
+## Only the far end (-Z) gets a back screen: one behind the near baseline would block the
+## camera's view of a player standing deep.
+func _build_windscreens() -> void:
+	var half_x := CourtDims.DOUBLES_WIDTH * 0.5 + CourtDims.RUNOFF_SIDE + 0.2
+	var half_z := CourtDims.HALF_LENGTH + CourtDims.RUNOFF_BACK + 0.2
+	var mat := _material(WINDSCREEN_COLOR)
+	var h := WINDSCREEN_HEIGHT
+	for sx: float in [-1.0, 1.0]:
+		_add_box(Vector3(0.1, h, half_z * 2.0), Vector3(sx * half_x, h * 0.5, 0.0), mat)
+	_add_box(Vector3(half_x * 2.0, h, 0.1), Vector3(0.0, h * 0.5, -half_z), mat)
 
 
 func _build_ground() -> void:

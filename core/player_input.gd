@@ -9,4 +9,6 @@ enum Swing { NONE, TOPSPIN, SLICE, LOB, DROP }  ## serves reuse TOPSPIN (flat) /
 
 var move := Vector2.ZERO    ## desired direction on the ground (world X, world Z), length <= 1
 var aim := Vector3.ZERO     ## world-space target point on the opponent's court
-var swing := Swing.NONE     ## a swing button pressed THIS tick (edge, not held)
+var press := Swing.NONE     ## a shot button went down THIS tick (used to toss/strike serves)
+var charging := Swing.NONE  ## a shot button is being held: charging that shot
+var swing := Swing.NONE     ## a shot button was released THIS tick: swing (opens the hit window)

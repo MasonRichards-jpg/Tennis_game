@@ -11,6 +11,8 @@ const BRAKING := 55.0            ## m/s^2 when releasing the keys
 const SWING_SPEED_FACTOR := 0.55 ## moving while swinging is slower
 const SWING_WINDOW := 0.3        ## seconds the racket can make contact after a click
 const SWING_COOLDOWN := 0.5      ## seconds before you can swing again
+const CHARGE_TIME := 0.8         ## seconds of holding for a full charge
+const CHARGE_MOVE_FACTOR := 0.5  ## moving while charging is slower (the price of power)
 
 const TOPSPIN_COLOR := Color(1.0, 0.55, 0.1)
 const SLICE_COLOR := Color(0.3, 0.9, 1.0)
@@ -32,7 +34,10 @@ var swing_time_left := 0.0
 var swing_cooldown := 0.0
 var best_quality := -1.0          ## used by the match to hit at the peak of the window
 var racket_side := 1.0            ## +1/-1: ball on our right (forehand) / left (backhand)
-var swing_started := false        ## set when a swing window opens; the match reports the side
+var swing_started := false        ## set when a swing begins (charge start); the match reports the side
+var charging := PlayerInput.Swing.NONE  ## shot being charged (button held) or NONE
+var charge_time := 0.0
+var charge := 0.0                 ## 0..1 charge of the active swing, fixed at release
 var _hit_flash := 0.0
 
 @onready var _body: MeshInstance3D = $Body
@@ -64,6 +69,8 @@ func teleport(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	swing = PlayerInput.Swing.NONE
 	swing_time_left = 0.0
+	charging = PlayerInput.Swing.NONE
+	charge_time = 0.0
 	reset_physics_interpolation()  # don't visually "slide" to the new spot
 
 
@@ -74,7 +81,11 @@ func simulate(delta: float) -> void:
 
 
 func _move(delta: float) -> void:
-	var speed := MAX_SPEED * (SWING_SPEED_FACTOR if swing != PlayerInput.Swing.NONE else 1.0)
+	var speed := MAX_SPEED
+	if charging != PlayerInput.Swing.NONE:
+		speed *= CHARGE_MOVE_FACTOR
+	elif swing != PlayerInput.Swing.NONE:
+		speed *= SWING_SPEED_FACTOR
 	var desired := Vector3(input.move.x, 0.0, input.move.y) * speed
 	var rate := ACCELERATION if input.move.length_squared() > 0.01 else BRAKING
 	velocity = velocity.move_toward(desired, rate * delta)
@@ -93,12 +104,34 @@ func _update_swing(delta: float) -> void:
 		swing_time_left -= delta
 		if swing_time_left <= 0.0:
 			swing = PlayerInput.Swing.NONE
-	if input.swing != PlayerInput.Swing.NONE and swing == PlayerInput.Swing.NONE and swing_cooldown <= 0.0:
+	var ready := swing == PlayerInput.Swing.NONE and swing_cooldown <= 0.0
+	# Holding a shot button charges it (backswing)...
+	if input.charging != PlayerInput.Swing.NONE and ready:
+		if charging == PlayerInput.Swing.NONE:
+			charging = input.charging
+			charge_time = 0.0
+			swing_started = true
+		charge_time += delta
+	elif input.charging == PlayerInput.Swing.NONE and input.swing == PlayerInput.Swing.NONE:
+		charging = PlayerInput.Swing.NONE
+	# ...and releasing it swings: the hit window opens with the charge built so far.
+	if input.swing != PlayerInput.Swing.NONE and ready:
+		if charging == PlayerInput.Swing.NONE:
+			swing_started = true  # a tap with no charge phase
 		swing = input.swing
+		charge = clampf(charge_time / CHARGE_TIME, 0.0, 1.0) if charging != PlayerInput.Swing.NONE else 0.0
+		charging = PlayerInput.Swing.NONE
+		charge_time = 0.0
 		swing_time_left = SWING_WINDOW
 		swing_cooldown = SWING_COOLDOWN
 		best_quality = -1.0
-		swing_started = true
+
+
+## 0..1 how charged the shot being held is (0 when not charging).
+func charge_fraction() -> float:
+	if charging == PlayerInput.Swing.NONE:
+		return 0.0
+	return clampf(charge_time / CHARGE_TIME, 0.0, 1.0)
 
 
 # --- Animation hooks (called by the match; visual only) ---------------------------------------
@@ -107,7 +140,7 @@ func _update_swing(delta: float) -> void:
 func on_swing_start(side: float) -> void:
 	racket_side = side
 	if model:
-		model.play_swing_prep(swing, side)
+		model.play_swing_prep(charging if charging != PlayerInput.Swing.NONE else swing, side)
 
 
 ## Called by the match when this player's swing connects.

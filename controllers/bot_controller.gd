@@ -11,6 +11,7 @@ extends PlayerController
 @export var misjudge_error := 1.2        ## ...and ends up stretched or jammed
 @export var leave_out_chance := 0.75     ## chance to correctly let a ball that's going out go
 @export var slice_chance := 0.25
+@export var max_charge := 1.0            ## how hard it's willing to hit (0..1)
 @export var drop_chance := 0.2           ## when the opponent is camped deep and we're not
 @export var lob_chance := 0.6            ## when the opponent is up at the net
 @export var aim_margin_min := 0.25       ## riskiest aim: this far inside the lines
@@ -33,6 +34,7 @@ var _swung := false
 var _stand := Vector3.ZERO
 var _contact_in := 0.0
 var _swing_kind := PlayerInput.Swing.TOPSPIN
+var _charge_for := 0.0                   ## seconds to hold the button before releasing
 var _aim := Vector3.ZERO
 var _serve_timer := 0.0
 var _strike_height := 0.0
@@ -71,9 +73,15 @@ func sample_input(delta: float) -> PlayerInput:
 		if _has_plan:
 			_contact_in -= delta
 			input.move = _steer_to(_stand)
-			if not _swung and _contact_in <= SWING_LEAD:
-				_swung = true
-				input.swing = _swing_kind
+			if not _swung:
+				# Hold the button for _charge_for seconds, releasing at SWING_LEAD before
+				# contact. Only start charging once roughly in place (charging slows you).
+				var in_place := Vector2(_stand.x - player.position.x, _stand.z - player.position.z).length() < 0.6
+				if _contact_in <= SWING_LEAD:
+					_swung = true
+					input.swing = _swing_kind
+				elif _contact_in <= SWING_LEAD + _charge_for and (in_place or player.charging != PlayerInput.Swing.NONE):
+					input.charging = _swing_kind
 			return input
 
 	input.move = _steer_to(_recovery_spot())
@@ -90,13 +98,13 @@ func _serve(input: PlayerInput, delta: float) -> void:
 			_serve_kind = PlayerInput.Swing.TOPSPIN if _rng.randf() < flat_chance else PlayerInput.Swing.SLICE
 			_strike_height = ContactQuality.SERVE_IDEAL_HEIGHT + _rng.randfn(0.0, serve_timing_error)
 			_choose_serve_aim()
-			input.swing = _serve_kind  # toss
+			input.press = _serve_kind  # toss
 		input.aim = _aim
 		return
 	input.aim = _aim
 	var ball := game.ball.state
 	if ball.velocity.y < 0.0 and ball.position.y <= _strike_height:
-		input.swing = _serve_kind
+		input.press = _serve_kind
 
 
 func _choose_serve_aim() -> void:
@@ -157,6 +165,9 @@ func _make_plan() -> void:
 	_swing_kind = PlayerInput.Swing.SLICE if _rng.randf() < slice_chance else PlayerInput.Swing.TOPSPIN
 	_choose_aim()
 	_maybe_touch_shot(chosen.position)
+	# More time = more charge. Comfortable balls get hit harder.
+	var spare := _contact_in - SWING_LEAD - 0.25
+	_charge_for = clampf(spare, 0.0, TennisPlayer.CHARGE_TIME) * _rng.randf_range(0.3, max_charge)
 
 
 ## Tactics: drop shot a deep opponent when we're close enough to disguise it, lob a net-rusher.

@@ -17,7 +17,9 @@ An arcade tennis greybox. You aim with the cursor, move with WASD, and make clea
 
 **Serving.** Click once to toss, then click again as the ball nears the top of the toss. Unlike groundstrokes, serve quality is pure timing: the label reads PERFECT, EARLY or LATE. Left click is a **flat serve** (about 135 km/h, low margin). Right click is a **slice serve** (about 105 km/h). Its sidespin curves it to your left, so it's safer and makes a good second serve. Aim with the mouse; the aim is kept inside the correct service box. Before the toss you can shuffle along the baseline with A/D. If you never strike, the ball drops and you toss again for free. Normal rules apply: diagonal box, FAULT then second serve, DOUBLE FAULT, and LET if the serve clips the net and lands in. Serves alternate between the deuce and ad sides.
 
-Click a little early. A click opens a 0.3 s swing window, and the racket connects when the ball is best placed relative to you. How good the contact is depends only on your positioning. The sweet spot is about 0.85 m to your side (forehand or backhand), slightly in front of you, at waist height. Jammed or stretched contact gives less power, less depth, more scatter and a lower net clearance. The bottom of the screen shows how each of your hits rated.
+**Charge.** Hold a shot button to charge and release it to swing. Charging changes pace only: the ball still goes to your cursor, just faster. A quick tap gives about 85% pace and a full 0.8 s charge about 130% (for example, 82 vs 119 km/h for the same topspin). The aim ring grows and turns red as you charge. The catch: you move at half speed while charging, and a full-charge mishit sprays about 80% more. Drop shots and serves ignore charge.
+
+Release a little early. Releasing opens a 0.3 s swing window, and the racket connects when the ball is best placed relative to you. How good the contact is depends only on your positioning. The sweet spot is about 0.85 m to your side (forehand or backhand), slightly in front of you, at waist height. Jammed or stretched contact gives less power, less depth, more scatter and a lower net clearance. The bottom of the screen shows how each of your hits rated.
 
 **Reading the ball**
 - **Landing ring** (white): marks where the ball will bounce, and shrinks onto the spot as the ball arrives.
@@ -54,6 +56,7 @@ camera/ ui/ tests/
 - **More shot types** (e.g. a smash or a kick serve): add a `PlayerInput.Swing` value, a `ShotProfile` and an input. Lobs and drop shots were added exactly this way.
 - **Full tennis scoring.** Write a `ScoreKeeper` subclass (points/games/sets/tiebreak, `server()`, change of ends). `match.gd` only uses that interface.
 - **Doubles (2v2).** Set `players_per_team = 2` on the Match node. Spawning, the doubles alleys and aiming already handle it. Still to build: serve/receive rotation and teammate coordination in the bot (who takes which ball).
+- **Effects and lighting.** `effects/hit_effects.gd` handles sparks and a flash on hits (tinted by `ShotProfile.color`), a shockwave on PERFECT contact, dust and a ring on bounces, and synthesized "pock", bounce and net sounds. Swap in recorded samples in its `_ready()`. `MatchCamera.kick()` adds a screen shake and zoom punch, scaled by charge. Lighting lives in `match.tscn`: AgX tonemapping, SSAO, glow (which makes the effects bloom), light fog, and a warm low sun with soft shadows.
 - **Art.** Characters are in place (see "Characters & animation" below). The court and ball are still greybox: replace the meshes in `court.tscn` and `ball.tscn`.
 
 ## Characters & animation
