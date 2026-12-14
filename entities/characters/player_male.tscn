@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://entities/characters/character_model.tscn" id="1_base"]
+[ext_resource type="PackedScene" path="res://assets/characters/Universal Base Characters[Standard]/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf" id="2_body"]
+[ext_resource type="PackedScene" path="res://assets/characters/Universal Base Characters[Standard]/Universal Base Characters[Standard]/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf" id="3_hair"]
+
+[node name="CharacterModel" instance=ExtResource("1_base")]
+body_scene = ExtResource("2_body")
+hair_scene = ExtResource("3_hair")

@@ -1,0 +1,64 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://entities/characters/character_model.gd" id="1_model"]
+[ext_resource type="AnimationLibrary" path="res://assets/animations/Universal Animation Library[Standard]/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb" id="2_ual"]
+[ext_resource type="AnimationLibrary" path="res://assets/animations/Left Strafe.fbx" id="3_strafe_left"]
+[ext_resource type="AnimationLibrary" path="res://assets/animations/Right Strafe.fbx" id="4_strafe_right"]
+[ext_resource type="AnimationLibrary" path="res://assets/animations/Running Backward.fbx" id="5_backward"]
+
+[sub_resource type="AnimationNodeAnimation" id="Anim_idle"]
+animation = &"ual/Idle"
+
+[sub_resource type="AnimationNodeAnimation" id="Anim_run"]
+animation = &"ual/Jog_Fwd"
+
+[sub_resource type="AnimationNodeAnimation" id="Anim_backpedal"]
+animation = &"run_backward/mixamo_com"
+
+[sub_resource type="AnimationNodeAnimation" id="Anim_strafe_left"]
+animation = &"strafe_left/mixamo_com"
+
+[sub_resource type="AnimationNodeAnimation" id="Anim_strafe_right"]
+animation = &"strafe_right/mixamo_com"
+
+[sub_resource type="AnimationNodeBlendSpace2D" id="Locomotion"]
+blend_point_0/node = SubResource("Anim_idle")
+blend_point_0/pos = Vector2(0, 0)
+blend_point_1/node = SubResource("Anim_run")
+blend_point_1/pos = Vector2(0, 1)
+blend_point_2/node = SubResource("Anim_backpedal")
+blend_point_2/pos = Vector2(0, -1)
+blend_point_3/node = SubResource("Anim_strafe_left")
+blend_point_3/pos = Vector2(-1, 0)
+blend_point_4/node = SubResource("Anim_strafe_right")
+blend_point_4/pos = Vector2(1, 0)
+x_label = "strafe"
+y_label = "forward"
+
+[sub_resource type="AnimationNodeTimeScale" id="Speed"]
+
+[sub_resource type="AnimationNodeBlendTree" id="Tree"]
+nodes/locomotion/node = SubResource("Locomotion")
+nodes/locomotion/position = Vector2(-120, 140)
+nodes/speed/node = SubResource("Speed")
+nodes/speed/position = Vector2(160, 140)
+nodes/output/position = Vector2(400, 140)
+node_connections = [&"speed", 0, &"locomotion", &"output", 0, &"speed"]
+
+[node name="CharacterModel" type="Node3D"]
+script = ExtResource("1_model")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {
+&"run_backward": ExtResource("5_backward"),
+&"strafe_left": ExtResource("3_strafe_left"),
+&"strafe_right": ExtResource("4_strafe_right"),
+&"ual": ExtResource("2_ual")
+}
+
+[node name="AnimationTree" type="AnimationTree" parent="."]
+active = false
+tree_root = SubResource("Tree")
+anim_player = NodePath("../AnimationPlayer")
+parameters/locomotion/blend_position = Vector2(0, 0)
+parameters/speed/scale = 1.0

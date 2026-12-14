@@ -1,0 +1,72 @@
+# Tennis Prototype (Godot 4.7, GDScript)
+
+An arcade tennis greybox. You aim with the cursor, move with WASD, and make clean contact by positioning yourself well.
+
+## Run it
+1. Open Godot → **Import** → pick `project.godot` → **Edit**.
+2. Press **F5**. The main scene is `match/match.tscn`.
+
+| Control | Action |
+|---|---|
+| WASD / arrows | move (relative to the camera) |
+| Mouse | aim: the yellow ring is the target on the opponent's court |
+| Left click | topspin: fast, dips |
+| Right click | slice: slower, floats, more forgiving |
+
+Click a little early. A click opens a 0.3 s swing window, and the racket connects when the ball is best placed relative to you. How good the contact is depends only on your positioning. The sweet spot is about 0.85 m to your side (forehand or backhand), slightly in front of you, at waist height. Jammed or stretched contact gives less power, less depth, more scatter and a lower net clearance. The bottom of the screen shows how each of your hits rated.
+
+**Reading the ball**
+- **Landing ring** (white): marks where the ball will bounce, and shrinks onto the spot as the ball arrives.
+- **Trail and height line:** a fading trail shows the ball's speed and arc. A thin line down to its shadow shows how high it is.
+- **Sweet-spot discs** at your feet: they light up for the side the ball will pass, showing the contact you'd get if you stayed where you are. Red means out of reach, stretched or jammed; yellow means OK; green means sweet spot.
+- **Switching them off:** both are aids. Turn them off with `show_landing_marker` / `show_contact_preview` on the Match node, for example as a "pro mode" later.
+
+**Bot vs bot:** `godot --path . -- --autoplay`. Add `--headless --fixed-fps 60` to simulate fast and print every point result.
+
+**Tests:** `godot --headless --path . --script res://tests/run_tests.gd`
+
+## Layout
+```
+core/            pure simulation: no scene nodes, deterministic, unit-tested
+  court_dims.gd      ITF dimensions + in/out/side helpers (y up, net at z=0, team 0 on +Z)
+  ball_state.gd      position / velocity / spin
+  ball_physics.gd    integrator: gravity, drag, Magnus, bounce (spin-dependent), net, predict()
+  shot_profile.gd    per-shot data (speed, spin, clearance, error model)
+  shot_solver.gd     launch velocity that lands on a target and clears the net
+  contact_quality.gd sweet spot -> quality 0..1 and PERFECT/GOOD/STRETCHED/JAMMED
+  player_input.gd    one tick of intent: move, aim, swing
+entities/        court (procedural greybox), ball (mesh + blob shadow), player (capsule)
+controllers/     player_controller (base), human_controller, bot_controller
+match/           match.tscn (main scene), match.gd (tick + point flow),
+                 rally_rules.gd (referee), score_keeper.gd + simple_score.gd
+camera/ ui/ tests/
+```
+
+## Architecture: how later features fit in
+- **One tick, fixed order.** `TennisMatch._physics_process` samples every controller, then simulates every player, resolves swings, and finally steps the ball and feeds its events to the referee. Players and the ball have no `_physics_process` of their own.
+- **Online play (server-authoritative + prediction).** The pieces are already separated: `PlayerInput` is the network message, `BallPhysics` and player movement are deterministic, and hit randomness comes from the match-owned `rng`. Still to build: a `RemoteController` that feeds received inputs, state snapshots of `BallState` plus player positions, and a client that re-simulates from the last server snapshot.
+- **Serve.** `RallyRules.start_point` / the `FEED` phase and `TennisMatch._hold_ball` are the placeholder. A real serve adds a toss, a SERVE phase that checks the service box, faults and lets.
+- **Lobs and drop shots.** Add a `PlayerInput.Swing` value, a `ShotProfile` (lob: slow, high clearance; drop: slow with backspin) and a key binding. The solver already handles any speed/spin/clearance combination.
+- **Full tennis scoring.** Write a `ScoreKeeper` subclass (points/games/sets/tiebreak, `server()`, change of ends). `match.gd` only uses that interface.
+- **Doubles (2v2).** Set `players_per_team = 2` on the Match node. Spawning, the doubles alleys and aiming already handle it. Still to build: serve/receive rotation and teammate coordination in the bot (who takes which ball).
+- **Art.** Characters are in place (see "Characters & animation" below). The court and ball are still greybox: replace the meshes in `court.tscn` and `ball.tscn`.
+
+## Characters & animation
+- **Assets** live in `assets/`. Characters and hair come from Quaternius Universal Base Characters. Idle and run come from the Quaternius Universal Animation Library. Strafe left, strafe right and run backward come from Mixamo.
+- **Retargeting.** Every skeleton is mapped to Godot's humanoid profile on import. The two BoneMaps are in `assets/retarget/`: `ue_mannequin_bone_map.tres` for Quaternius, `mixamo_bone_map.tres` for Mixamo. Each skeleton becomes `%GeneralSkeleton` with standard bone names, so clips from either source play on either character.
+- **Adding a Mixamo clip:** download it "Without Skin". In its Import dock, choose *Import As: Animation Library*. Under Skeleton3D set Bone Map = `mixamo_bone_map.tres`, and set Import Script = `assets/retarget/mixamo_in_place.gd`. That script strips the hips' horizontal travel, because the delivered "strafe" and "backward" clips did travel. Finally, add the library to the AnimationPlayer in `entities/characters/character_model.tscn`.
+- **`entities/characters/character_model.tscn`:** the AnimationTree is BlendSpace2D `locomotion` → TimeScale `speed` → output. Blend x is strafe (−1 left, +1 right), blend y is forward/back relative to the net. Velocity drives it each tick, and playback speeds up with running speed.
+- **Variants:** `player_male.tscn` (parted hair) and `bot_female.tscn` (buns) pick body + hair. `TennisMatch.TEAM_MODELS` decides who gets which.
+- **Visual only.** Gameplay never reads the model. Hit range and position still come from the same numbers as before. Set `show_debug_capsule` on the player to see the old capsule.
+- **Swing hook:** `TennisPlayer.on_hit()` calls `CharacterModel.play_swing(kind, side)`, which is currently empty. Its comment describes the OneShot node to add.
+
+## Tuning
+Most feel values are `@export`s or constants at the top of their script:
+- **Ball physics:** `ball_physics.gd` (drag, Magnus strength, bounce grip, spin kick)
+- **Shots:** `shot_profile.gd` (speed, spin, error per shot)
+- **Sweet spot:** `contact_quality.gd`
+- **Movement:** `player.gd`
+- **Bot difficulty:** `bot_controller.gd`
+- **Framing:** `match_camera.gd`
+
+With the current values, bot-vs-bot rallies average about 13 shots.

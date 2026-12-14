@@ -1,0 +1,87 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://match/match.gd" id="1_match"]
+[ext_resource type="PackedScene" path="res://entities/court/court.tscn" id="2_court"]
+[ext_resource type="Script" path="res://camera/match_camera.gd" id="3_camera"]
+[ext_resource type="PackedScene" path="res://entities/ball/ball.tscn" id="4_ball"]
+[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="5_hud"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+sky_horizon_color = Color(0.66, 0.7, 0.76, 1)
+ground_horizon_color = Color(0.66, 0.7, 0.76, 1)
+
+[sub_resource type="Sky" id="Sky_main"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 2
+sky = SubResource("Sky_main")
+tonemap_mode = 2
+
+[sub_resource type="StandardMaterial3D" id="Mat_aim"]
+shading_mode = 0
+albedo_color = Color(1, 0.9, 0.2, 1)
+
+[sub_resource type="TorusMesh" id="TorusMesh_aim"]
+material = SubResource("Mat_aim")
+inner_radius = 0.42
+outer_radius = 0.6
+
+[sub_resource type="StandardMaterial3D" id="Mat_bounce"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.3, 1, 0.4, 0.8)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_bounce"]
+top_radius = 0.12
+bottom_radius = 0.12
+height = 0.004
+radial_segments = 20
+
+[sub_resource type="StandardMaterial3D" id="Mat_landing"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(1, 1, 1, 0.7)
+
+[sub_resource type="TorusMesh" id="TorusMesh_landing"]
+material = SubResource("Mat_landing")
+inner_radius = 0.22
+outer_radius = 0.3
+rings = 32
+
+[node name="Match" type="Node3D"]
+script = ExtResource("1_match")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.574, -0.819, 0, 0.819, 0.574, 0, 10, 0)
+shadow_enabled = true
+
+[node name="Court" parent="." instance=ExtResource("2_court")]
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="Camera" type="Camera3D" parent="."]
+script = ExtResource("3_camera")
+fov = 58.0
+near = 0.1
+far = 300.0
+
+[node name="Ball" parent="." instance=ExtResource("4_ball")]
+
+[node name="AimMarker" type="MeshInstance3D" parent="."]
+mesh = SubResource("TorusMesh_aim")
+cast_shadow = 0
+
+[node name="BounceMarker" type="MeshInstance3D" parent="."]
+material_override = SubResource("Mat_bounce")
+mesh = SubResource("CylinderMesh_bounce")
+cast_shadow = 0
+
+[node name="LandingMarker" type="MeshInstance3D" parent="."]
+mesh = SubResource("TorusMesh_landing")
+cast_shadow = 0
+
+[node name="HUD" parent="." instance=ExtResource("5_hud")]

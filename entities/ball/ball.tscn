@@ -1,0 +1,59 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://entities/ball/ball.gd" id="1_ball"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_ball"]
+albedo_color = Color(0.85, 1, 0.15, 1)
+emission_enabled = true
+emission = Color(0.45, 0.55, 0.05, 1)
+
+[sub_resource type="SphereMesh" id="SphereMesh_ball"]
+material = SubResource("Mat_ball")
+radius = 0.085
+height = 0.17
+
+[sub_resource type="StandardMaterial3D" id="Mat_shadow"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0, 0, 0, 0.45)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_shadow"]
+material = SubResource("Mat_shadow")
+top_radius = 0.1
+bottom_radius = 0.1
+height = 0.002
+radial_segments = 16
+
+[sub_resource type="StandardMaterial3D" id="Mat_line"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(1, 1, 1, 0.35)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_line"]
+material = SubResource("Mat_line")
+top_radius = 0.008
+bottom_radius = 0.008
+height = 1.0
+radial_segments = 6
+rings = 1
+
+[node name="Ball" type="Node3D"]
+script = ExtResource("1_ball")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("SphereMesh_ball")
+cast_shadow = 0
+
+[node name="Shadow" type="MeshInstance3D" parent="."]
+top_level = true
+mesh = SubResource("CylinderMesh_shadow")
+cast_shadow = 0
+
+[node name="HeightLine" type="MeshInstance3D" parent="."]
+top_level = true
+mesh = SubResource("CylinderMesh_line")
+cast_shadow = 0
+
+[node name="Trail" type="MultiMeshInstance3D" parent="."]
+top_level = true
+cast_shadow = 0
